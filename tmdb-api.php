@@ -126,8 +126,8 @@ class TMDB {
 	#@var array of config parameters
 	private $config;
 
-	#@var array of TMDB config
-    private $apiconfiguration;
+	#@var APIConfiguration of TMDB, loaded on first use
+	private $_apiconfiguration = null;
 
 	/**
 	 * 	Construct Class
@@ -139,11 +139,8 @@ class TMDB {
 		// Set configuration
 		$this->setConfig($config);
 
-		// Load the API configuration
-		if (! $this->_loadConfig()){
-			echo _("Unable to read configuration, verify that the API key is valid");
-			exit;
-		}
+		// The API configuration is loaded on first use (see getAPIConfig()),
+		// so the API key can also be set after construction with setAPIKey()
 	}
 
 	//------------------------------------------------------------------------------
@@ -179,6 +176,9 @@ class TMDB {
 	 */
 	public function setAPIKey($apikey) {
 		$this->getConfig()->setAPIKey($apikey);
+
+		// Reload the API configuration with the new key on next use
+		$this->_apiconfiguration = null;
 	}
 
 	//------------------------------------------------------------------------------
@@ -283,17 +283,29 @@ class TMDB {
 	 * 	@return boolean
 	 */
 	private function _loadConfig() {
-		$this->_apiconfiguration = new APIConfiguration($this->_call('configuration'));
+		$data = $this->_call('configuration');
 
-		return ! empty($this->_apiconfiguration);
+		if (! isset($data['images'])) {
+			return false;
+		}
+
+		$this->_apiconfiguration = new APIConfiguration($data);
+
+		return true;
 	}
 
 	/**
 	 * 	Get Configuration of the API (Revisar)
 	 *
-	 * 	@return Configuration
+	 * 	@return APIConfiguration
 	 */
 	public function getAPIConfig() {
+		if ($this->_apiconfiguration === null && ! $this->_loadConfig()) {
+			trigger_error('Unable to read configuration, verify that the API key is valid', E_USER_WARNING);
+
+			return new APIConfiguration(array());
+		}
+
 		return $this->_apiconfiguration;
 	}
 
@@ -309,7 +321,14 @@ class TMDB {
 	 * 	@return string
 	 */
 	public function getImageURL($size = 'original') {
-		return $this->_apiconfiguration->getImageBaseURL().$size;
+		$config = $this->getAPIConfig();
+
+		// getAPIConfig() already warned if the configuration could not be loaded
+		if ($this->_apiconfiguration === null) {
+			return '';
+		}
+
+		return $config->getImageBaseURL().$size;
 	}
 
 	//------------------------------------------------------------------------------
